@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
+from darenclair.generation.darija import est_darija
 from darenclair.ingest.parse import Chunk
 
 HORS_CORPUS = "HORS_CORPUS"
@@ -37,6 +38,15 @@ MESSAGES_REFUS = {
           "و18.00 و47.06 والمدونة العامة للضرائب 2026).",
 }
 
+# Question en darija : le modele recoit sa version francaise, il faut donc lui dire la langue voulue.
+# HORS_CORPUS est rappele ici : avec la seule consigne de langue en fin de message, il redigeait
+# "les passages ne contiennent pas..." au lieu de refuser (4 pieges sur 6 sur dev_darija).
+_SINON = f"Si les passages ne permettent pas de repondre a la question, ecris seulement {HORS_CORPUS}. Sinon, "
+LANGUE_REPONSE = {
+    "fr": _SINON + "redige la reponse en francais simple.",
+    "ar": _SINON + "redige la reponse en arabe standard simple, pas en francais.",
+}
+
 _ARABE = re.compile("[؀-ۿ]")
 _ANGLAIS = re.compile(r"\b(the|my|is|are|can|do|does|what|how|who|i|i'm|landlord|tenant|buy|pay)\b", re.I)
 
@@ -44,6 +54,8 @@ _ANGLAIS = re.compile(r"\b(the|my|is|are|can|do|does|what|how|who|i|i'm|landlord
 def langue_question(question: str) -> str:
     if _ARABE.search(question):
         return "ar"
+    if est_darija(question):  # darija en lettres latines : reponse en francais
+        return "fr"
     return "en" if len(_ANGLAIS.findall(question)) >= 2 else "fr"
 
 

@@ -19,6 +19,7 @@ Ce document reprend tout le detail technique : choix d'architecture et leurs rai
 PDF -> nettoyage (OCR si scan) -> 1 chunk par article (+ morceaux de 350 mots si long)
        texte indexe = "Loi > Titre > Chapitre > Article N" + contenu
 
+question en darija ? -> reecrite en francais par le LLM (reperage par le code)
 question -> bge-m3 + LoRA -> pgvector (recherche exacte) -> 30 candidats
                                                                |
                               reranker bge-reranker-v2-m3 <----+
@@ -44,6 +45,7 @@ Choix et raisons :
 - **Citations par numero de passage** ([S2]) puis conversion en article : pas de reference inventee ou mal recopiee. Un numero hors liste est compte comme citation inventee.
 - **Calculs dans du code, et decides par le code** : taux dans `config/fiscal_2026.yaml`, relus dans le PDF du CGI avec l'article et la page. Le modele ne choisit plus s'il faut un outil : sur dev, les petits modeles l'oubliaient ou prenaient le mauvais. Il remplit seulement un JSON a format impose (quel calcul, quels montants) ; le code verifie que chaque montant figure dans la question, fait les conversions (loyer mensuel x 12), appelle l'outil et ajoute le montant si la reponse l'oublie. Les exonerations ne sont jamais deduites par un outil : sur dev, un modele avait applique celle de l'habitation principale a la vente d'un terrain.
 - **Corpus multilingue sans traduction** : chaque texte est indexe dans sa meilleure version (la loi 47-06 consolidee n'existe qu'en arabe). bge-m3 et le reranker sont multilingues : une question en francais, arabe ou anglais trouve l'article quelle que soit sa langue. Le LLM repond dans la langue de la question ; l'article cite est montre tel quel.
+- **Darija reperee par le code, traduite par le LLM** (`src/darenclair/generation/darija.py`) : des mots outils (wach, dyal, شحال, ديال) suffisent a la reconnaitre, sans appel au modele. Aucune fausse alerte sur les 100 questions dev et test, ni sur 6 450 questions synthetiques en francais et en arabe standard : les autres langues suivent le meme chemin qu'avant et leurs chiffres restent valables. La question reecrite sert a la recherche et au LLM ; elle est montree a l'usager ("Question comprise"). Les montants sont verifies dans la question d'origine. Reponse en arabe standard pour les lettres arabes, en francais pour les lettres latines.
 - **PDF difficiles** : notes de bas de page reperees par la taille de police, en-tetes par leur position, sommaires et annexes ecartes, OCR Tesseract pour les scans, ligatures arabes lam-alef reparees grace a la largeur nulle de l'alef dans le glyphe.
 
 ## Evaluation
@@ -132,30 +134,58 @@ Lecture :
 - command-r7b ecrit "loi 67-12, article 19" au lieu de [S1] dans 14 reponses sur 25 : ces references ne peuvent pas etre verifiees, et il n'appelle aucun outil. Il est entraine pour le format RAG propre a Cohere, que sa version Ollama n'utilise pas.
 - Avec 40 questions, un ecart de 2 ou 3 questions n'est pas significatif.
 
+### Darija : reecrire la question avant la recherche (jeu dev_darija, 40 questions)
+
+Les 40 questions dev redites en darija, 20 en lettres arabes et 20 en lettres latines, avec les memes articles attendus. Elles ont ete ecrites avec un assistant IA, pas par un darijophone, et les reglages ont ete faits dessus : ces chiffres sont optimistes, le jeu externe plus bas est le vrai controle.
+
+| dev_darija, 34 questions avec source | recall@5 livre | MRR | Traductions fautives |
+|---|---|---|---|
+| Darija cherchee telle quelle | 0.299 | 0.292 | |
+| Prompt de depart | 0.515 | 0.458 | 23 / 40 |
+| **Revision 1 (retenue)** : vocabulaire elargi, 3 exemples | 0.569 | 0.600 | 11 / 40 |
+| Revision 2 : mot a mot avant la question | 0.544 | 0.635 | 12 / 40 |
+| Memes questions, jeu dev d'origine | 0.686 | 0.689 | |
+
+Ecart apparie de la version retenue avec la darija telle quelle : recall@5 +0.270 [+0.118, +0.412], MRR +0.308 [+0.144, +0.467]. Traduction fautive = une partie de la question change de sens, lecture faite par l'assistant IA qui a ecrit les questions. Regle fixee avant la revision 2 : la garder si elle faisait moins de 11 fautes sans perdre plus de 0.03 de recall@5. Elle en fait 12.
+
+| dev_darija, reponses completes | Premier passage | Consigne corrigee (retenue) | Jeu dev d'origine |
+|---|---|---|---|
+| Pieges refuses | 2 / 6 | 5 / 6 | 5 / 6 |
+| Reponses utiles | 21 / 34 | 19 / 34 | 27 / 34 |
+| Questions normales repondues | 33 / 34 | 30 / 34 | 34 / 34 |
+| Calculs corrects | 3 / 4 | 3 / 4 | 4 / 4 |
+| Citations inventees | 0 | 0 | 0 |
+
+Le premier passage ne remplissait pas la regle fixee au depart (au moins 4 pieges refuses sur 6). La consigne de langue ajoutee en fin de message poussait le modele a rediger "les passages ne contiennent pas..." au lieu de HORS_CORPUS. Je l'ai corrigee et relancee une fois : c'est un essai de plus que prevu. En tout, 3 prompts de reecriture et 2 consignes de reponse ont ete essayes sur ce jeu. Le calcul manque vient d'une traduction fautive ("combien au minimum" devenu "quel sera le gain") : l'application refuse au lieu de donner un faux montant.
+
 ### Jeu externe : 35 questions ecrites hors du projet
 
-Origine detaillee dans [eval/README.md](../eval/README.md) : 30 questions en partie venues de proches (nettoyees, parfois traduites), en partie redigees avec une IA, plus 5 que j'ai ecrites sans aucune retouche, dont 3 en darija en lettres latines. 12 en anglais, 13 en darija, 10 en francais ; 27 avec une reponse dans le corpus, 8 pieges. Un seul passage, avec la configuration retenue, rien regle dessus.
+Origine detaillee dans [eval/README.md](../eval/README.md) : 30 questions en partie venues de proches (nettoyees, parfois traduites), en partie redigees avec une IA, plus 5 que j'ai ecrites sans aucune retouche, dont 3 en darija en lettres latines. 12 en anglais, 13 en darija, 10 en francais ; 27 avec une reponse dans le corpus, 8 pieges. Un passage par configuration retenue, rien regle dessus : le 27 novembre sans reecriture, le 9 decembre avec.
 
-| Jeu externe | Resultat |
-|---|---|
-| Recherche dense seule, recall@5 | 0.296 [0.160, 0.451] |
-| Recherche livree (dense + reranker), recall@5 | 0.148 [0.062, 0.265] |
-| Questions normales repondues | 14 / 27 (les 13 autres bloquees par le seuil du reranker) |
-| Reponses utiles (au moins un article attendu cite) | 4 / 27 |
-| Pieges refuses | 3 / 8 |
-| Citations inventees | 0 |
+| Jeu externe | Sans reecriture | Avec reecriture de la darija |
+|---|---|---|
+| Recherche dense seule, recall@5 | 0.296 [0.160, 0.451] | 0.414 [0.278, 0.568] |
+| Recherche livree (dense + reranker), recall@5 | 0.148 [0.062, 0.265] | 0.247 [0.123, 0.389] |
+| Questions normales repondues | 14 / 27 | 25 / 27 |
+| Reponses utiles (au moins un article attendu cite) | 4 / 27 | 10 / 27 |
+| dont darija | 0 / 12 | 6 / 12 |
+| Pieges refuses | 3 / 8 | 2 / 8 |
+| Citations inventees | 0 | 0 |
 
 | recall@5 par langue | Dense seule | Dense + reranker |
 |---|---|---|
 | anglais (8) | 0.48 | 0.25 |
 | francais (7) | 0.50 | 0.14 |
-| darija, lettres arabes (9) | 0.07 | 0.11 |
-| darija, lettres latines (3) | 0 | 0 |
+| darija, lettres arabes (9) | 0.07, puis 0.39 avec reecriture | 0.11, puis 0.37 |
+| darija, lettres latines (3) | 0, puis 0.11 | 0, puis 0.11 |
+
+Sur les 12 questions en darija avec source, l'ecart apparie est de +0.264 [+0.097, +0.444] pour la recherche dense et de +0.222 [+0.000, +0.431] pour le chemin livre : l'intervalle du second touche 0. En francais et en anglais, la recherche donne exactement les memes classements. Le texte de 19 reponses change pourtant d'un passage a l'autre (le LLM n'est pas parfaitement reproductible), et une question en anglais de moins obtient une reponse.
 
 Ce que ca montre, sans rien corriger sur ce jeu :
-- **La darija n'est pas geree.** bge-m3 la comprend a peine, le reranker lui donne des scores minuscules et le seuil la refuse : aucune des 12 questions en darija n'obtient de reponse, dont mes 3 questions en lettres latines ("chno ndir ila mabghach l kari ikhrj lia mn dar?").
-- **Sur un langage vraiment courant, le reranker nuit** : il fait sortir l'article attendu du top 5 (recall@5 divise par deux), alors que sur le jeu test redige avec une IA il ne changeait rien de mesurable. Le seuil de refus, choisi sur ses scores, en souffre aussi.
-- Pistes, a regler sur un nouveau jeu dev qui contient de la darija : reecrire la question en francais avant la recherche (essaye dans un autre projet, ou la darija passe de 1 a 4 sur 4 en dev), et revoir le role du reranker.
+- **La darija passe, mais les reponses ne sont pas fiables.** Sans reecriture, le seuil refusait les 12 questions. Avec, toutes obtiennent une reponse et 6 citent un article attendu. Lues une a une contre la reponse attendue (par l'assistant IA, pas par un juriste) : 2 sont justes (x05, x14), 2 le sont en partie (x02, x22), 8 sont fausses, a cote, ou disent que les textes ne repondent pas. Deux (x08, x31) appliquent a un logement les delais de la loi sur les baux commerciaux. Le seul piege en darija, refuse avant par le seuil, obtient maintenant une reponse.
+- **"Utile" ne veut pas dire juste.** La mesure compte les articles cites, pas l'exactitude. C'est vrai aussi pour les autres langues, et c'est la raison d'etre du juge de fidelite qui reste a faire.
+- **Sur un langage vraiment courant, le reranker nuit** : il fait sortir l'article attendu du top 5 (recall@5 de 0.414 a 0.247 avec la reecriture, de 0.296 a 0.148 sans), alors que sur le jeu test redige avec une IA il ne changeait rien de mesurable. Le seuil de refus, choisi sur ses scores, en souffre aussi.
+- Pistes : un modele qui traduit mieux la darija, des questions ecrites par des darijophones, distinguer logement et local commercial avant de repondre, et revoir le role du reranker sur un jeu dev en langage vraiment courant.
 
 ## Fine-tuning LoRA de bge-m3 (GPU de 6 Go)
 

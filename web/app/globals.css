@@ -203,6 +203,10 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
+.comprise {
+  margin: 0 0 12px;
+}
+
 .note,
 .avertissement {
   font-size: 0.85rem;

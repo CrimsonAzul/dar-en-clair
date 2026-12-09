@@ -18,6 +18,7 @@ import os
 import sys
 from pathlib import Path
 
+from darenclair.evaluation.jeux import SPLITS
 from darenclair.evaluation.metrics import (
     bootstrap_difference,
     bootstrap_ic,
@@ -81,7 +82,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--adaptateur", type=Path, default=RACINE / "models" / "bge-m3-lora")
     ap.add_argument("--questions", type=Path, default=RACINE / "data" / "finetune" / "val.jsonl")
-    ap.add_argument("--split", choices=["dev", "test", "externe"], help="pour eval/questions.jsonl ou questions_externes.jsonl")
+    ap.add_argument("--split", choices=SPLITS, help="split du fichier donne par --questions")
     a = ap.parse_args()
 
     chunks = charger_chunks()

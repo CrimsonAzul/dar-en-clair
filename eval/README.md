@@ -22,6 +22,17 @@ python -m darenclair.evaluation.generation --split test
 
 Les sorties detaillees (classements, reponses completes) vont dans `eval/results/`, non versionne.
 
+## Jeu dev_darija : les questions dev redites en darija
+
+`questions_darija.jsonl`, `split` = `dev_darija` : les 40 questions dev, 20 en lettres arabes et 20 en lettres latines (champ `variete`), avec les memes articles attendus (`question_dev` donne l'originale). Ecrites avec un assistant IA (Claude), pas par un darijophone. Ce jeu sert a regler la reecriture en francais, jamais a annoncer un resultat final.
+
+```bash
+python -m darenclair.evaluation.recherche --split dev_darija --sans-reecriture   # reference
+python -m darenclair.evaluation.reecriture --split dev_darija                    # traductions (LLM)
+python -m darenclair.evaluation.recherche --split dev_darija
+python -m darenclair.evaluation.generation --split dev_darija
+```
+
 ## Jeu externe : 30 questions ecrites hors du projet
 
 `questions_externes.jsonl`, meme format, `split` = `externe`. Origine, telle que je la connais : environ la moitie vient de proches, que j'ai ensuite nettoyees, mises en forme et parfois traduites (francais, anglais, darija) ; les autres ont ete redigees avec une IA, puis reformulees pour sonner plus naturel. Ce ne sont donc pas des messages d'usagers recopies tels quels, et je ne les presente pas comme tels. Leur interet : elles ont ete ecrites sans voir aucun texte de loi et sans rien savoir du moteur. 11 sont en anglais, 10 en darija, 9 en francais (champ `variete` pour la darija).
@@ -33,6 +44,7 @@ S'y ajoutent 5 questions que j'ai ecrites moi-meme, recopiees sans aucune retouc
 Ce jeu ne sert a regler rien : il est lance une seule fois par configuration retenue, apres dev et test. Un vrai jeu d'usagers (messages de plusieurs personnes, recopies sans aucune retouche) reste a faire.
 
 ```bash
+python -m darenclair.evaluation.reecriture --split externe    # darija reecrite en francais
 python -m darenclair.evaluation.recherche --split externe     # seuil de refus relu, pas de reglage
 python -m darenclair.evaluation.generation --split externe
 ```

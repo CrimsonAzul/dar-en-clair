@@ -48,6 +48,7 @@ class Reponse(BaseModel):
     reponse: str
     refus: bool
     motif_refus: str | None = None
+    question_comprise: str | None = None  # question en darija, reecrite en francais pour la recherche
     passages: list[Passage] = []
     calculs: list[dict] = []
     avertissement: str = AVERTISSEMENT
@@ -110,6 +111,7 @@ def ask(q: Question, m: Annotated[Moteur, Depends(moteur)]) -> Reponse:
     r = m.repondre(q.question, q.domaine)
     return Reponse(
         reponse=r.texte, refus=r.refus, motif_refus=r.motif_refus,
+        question_comprise=r.question_comprise,
         passages=[Passage(**{k: v for k, v in p.items() if k != "id"}) for p in r.passages],
         calculs=r.appels_outils,
     )

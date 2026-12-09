@@ -25,6 +25,7 @@ type Reponse = {
   reponse: string;
   refus: boolean;
   motif_refus: string | null;
+  question_comprise: string | null;
   passages: Passage[];
   calculs: Calcul[];
   avertissement: string;
@@ -180,6 +181,11 @@ export default function Page() {
 
       {reponse && (
         <section className="resultat">
+          {reponse.question_comprise && (
+            <p className="comprise">
+              Question comprise : « {reponse.question_comprise} » Si ce n'est pas ça, reformulez-la.
+            </p>
+          )}
           <div className={`reponse ${reponse.refus ? "refus" : ""}`} dir="auto">
             <AvecCitations texte={reponse.reponse} />
           </div>
